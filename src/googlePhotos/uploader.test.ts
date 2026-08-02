@@ -1,14 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { logger } from "../utils/logger.js";
 import type { OAuth2Client } from "./client.js";
 import { PHOTOS_API_BASE } from "./client.js";
 import {
   createAlbum,
   createMediaItems,
+  listAlbums,
   NonRetryableError,
   uploadBytes,
 } from "./uploader.js";
 
 const fakeAuth = {
+  // getAccessToken() は credentials.refresh_token の有無を先に見るため、認可済みの状態を模す
+  credentials: { refresh_token: "fake-refresh-token" },
   getAccessToken: async () => ({ token: "fake-token" }),
 } as unknown as OAuth2Client;
 
@@ -243,6 +247,59 @@ describe("uploader", () => {
       await expect(first).resolves.toBe("token-1");
       await expect(second).resolves.toBe("token-2");
       expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe("listAlbums", () => {
+    it("nextPageTokenが尽きるまでページを辿って全件返す", async () => {
+      fetchMock
+        .mockResolvedValueOnce(
+          fakeResponse({
+            json: async () => ({
+              albums: [{ id: "album-1", title: "1つ目" }],
+              nextPageToken: "page-2",
+            }),
+          }),
+        )
+        .mockResolvedValueOnce(
+          fakeResponse({
+            json: async () => ({ albums: [{ id: "album-2", title: "2つ目" }] }),
+          }),
+        );
+
+      const result = await listAlbums(fakeAuth);
+
+      expect(result.map((a) => a.id)).toEqual(["album-1", "album-2"]);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      // 2ページ目のリクエストにpageTokenが引き継がれる
+      const [secondUrl] = fetchMock.mock.calls[1];
+      expect(String(secondUrl)).toContain("pageToken=page-2");
+    });
+
+    it("ページ上限に達したら打ち切り、警告ログを出す", async () => {
+      const warnSpy = vi
+        .spyOn(logger, "warn")
+        .mockImplementation(() => undefined);
+      let page = 0;
+      fetchMock.mockImplementation(async () =>
+        fakeResponse({
+          json: async () => ({
+            albums: [{ id: `album-${++page}`, title: `${page}件目` }],
+            // 常に次ページがある = 上限まで辿っても取り切れない状況
+            nextPageToken: `page-${page + 1}`,
+          }),
+        }),
+      );
+
+      const result = await listAlbums(fakeAuth);
+
+      expect(fetchMock).toHaveBeenCalledTimes(20);
+      expect(result).toHaveLength(20);
+      expect(warnSpy).toHaveBeenCalledWith(
+        "listAlbums: page limit reached, result is truncated",
+        expect.objectContaining({ pages: 20, fetchedAlbums: 20 }),
+      );
+      warnSpy.mockRestore();
     });
   });
 
