@@ -7,6 +7,7 @@ import {
 import { NonRetryableError } from "../../googlePhotos/errors.js";
 import {
   createAlbum,
+  getAlbum,
   listAlbums,
   type RemoteAlbum,
 } from "../../googlePhotos/uploader.js";
@@ -57,6 +58,24 @@ const data = new SlashCommandBuilder()
           .setMaxLength(64),
       ),
   )
+  .addSubcommand((sub) =>
+    sub
+      .setName("link")
+      .setDescription("作成済みの既存アルバムをIDで登録する")
+      .addStringOption((opt) =>
+        opt
+          .setName("id")
+          .setDescription("Google PhotosのアルバムID（このアプリで作成したもの）")
+          .setRequired(true)
+          .setMaxLength(512),
+      )
+      .addStringOption((opt) =>
+        opt
+          .setName("alias")
+          .setDescription("コマンドで指定する識別子（省略時はタイトルから生成）")
+          .setMaxLength(64),
+      ),
+  )
   .toJSON();
 
 export const albumsCommand: CommandModule = {
@@ -71,6 +90,8 @@ export const albumsCommand: CommandModule = {
         return handleList(interaction, ctx);
       case "add":
         return handleAdd(interaction, ctx);
+      case "link":
+        return handleLink(interaction, ctx);
     }
   },
 };
@@ -238,4 +259,96 @@ async function handleAdd(
       (entry.productUrl ? `\n${entry.productUrl}` : "") +
       `\n\nこのアルバムを連携するには、対象チャンネルで \`/channels on album:${entry.alias}\` を実行してください。`,
   );
+}
+
+/**
+ * 作成済みの既存アルバム（旧バージョンの create-album で作ったもの等）を
+ * IDで登録する。APIの制約上、このアプリが作成したアルバムしか登録できない。
+ */
+async function handleLink(
+  interaction: ChatInputCommandInteraction,
+  ctx: CommandContext,
+): Promise<void> {
+  const albumId = interaction.options.getString("id", true).trim();
+  const aliasInput = interaction.options.getString("alias");
+
+  if (albumId.length === 0) {
+    await interaction.editReply("アルバムIDを指定してください。");
+    return;
+  }
+
+  const registered = findAlbumById(ctx.store.get(), albumId);
+  if (registered) {
+    await interaction.editReply(
+      `このアルバムは既に \`${registered.alias}\` として登録されています。\n` +
+        `連携するには対象チャンネルで \`/channels on album:${registered.alias}\` を実行してください。`,
+    );
+    return;
+  }
+
+  // 別名の検証はAPI呼び出しの前に済ませ、無駄なリクエストを避ける
+  let alias: string | undefined;
+  if (aliasInput) {
+    alias = normalizeAlias(aliasInput);
+    if (!alias) {
+      await interaction.editReply(
+        "識別子に使える文字がありません。英数字・ハイフン・日本語を使ってください。",
+      );
+      return;
+    }
+    if (findAlbumByAlias(ctx.store.get(), alias)) {
+      await interaction.editReply(
+        `識別子 \`${alias}\` は既に使われています。別の識別子を指定してください。`,
+      );
+      return;
+    }
+  }
+
+  let remote: RemoteAlbum;
+  try {
+    remote = await getAlbum(ctx.auth, albumId);
+  } catch (error) {
+    await interaction.editReply(describeLinkFailure(albumId, error));
+    return;
+  }
+
+  const entry: AlbumEntry = {
+    id: remote.id,
+    alias: alias ?? deriveUniqueAlias(ctx.store.get(), remote.title),
+    title: remote.title,
+    productUrl: remote.productUrl,
+  };
+  await ctx.store.update((data) => {
+    data.albums.push(entry);
+  });
+  logger.info("Album linked", { albumId: entry.id, alias: entry.alias });
+
+  await interaction.editReply(
+    `既存のアルバムを登録しました。\n**${entry.title}**\n識別子: \`${entry.alias}\`` +
+      (entry.productUrl ? `\n${entry.productUrl}` : "") +
+      `\n\nこのアルバムを連携するには、対象チャンネルで \`/channels on album:${entry.alias}\` を実行してください。`,
+  );
+}
+
+function describeLinkFailure(albumId: string, error: unknown): string {
+  if (error instanceof NonRetryableError && error.status === 403) {
+    return (
+      "アルバム情報の取得権限がありません。\n" +
+      "`photoslibrary.readonly.appcreateddata` スコープが必要です。" +
+      "`/auth start` で再認可してください。"
+    );
+  }
+  // このアプリ以外が作成したアルバムは、実在していても400/404で見えない
+  if (
+    error instanceof NonRetryableError &&
+    (error.status === 400 || error.status === 404)
+  ) {
+    return (
+      "アルバムが見つかりません。IDが正しいか確認してください。\n" +
+      "APIの制約上、登録できるのは**このアプリ（同じGoogle Cloudプロジェクト）が作成したアルバム**のみです。" +
+      "Google Photosアプリで手動作成したアルバムは登録できません。"
+    );
+  }
+  logger.error("Failed to get album", { albumId, error });
+  return googleFailureMessage("アルバム情報の取得", error);
 }

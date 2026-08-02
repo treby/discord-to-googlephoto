@@ -137,6 +137,24 @@ export async function createAlbum(
   return (await response.json()) as RemoteAlbum;
 }
 
+/**
+ * アルバム1件をIDで取得する。
+ * photoslibrary.readonly.appcreateddata スコープが必要で、
+ * このアプリ（同じGoogle Cloudプロジェクト）が作成したアルバム以外は
+ * 存在していても 400 / 404 になる。
+ */
+export async function getAlbum(
+  auth: OAuth2Client,
+  albumId: string,
+): Promise<RemoteAlbum> {
+  const response = await photosRequest(auth, {
+    label: "getAlbum",
+    method: "GET",
+    path: `/albums/${encodeURIComponent(albumId)}`,
+  });
+  return (await response.json()) as RemoteAlbum;
+}
+
 interface ListAlbumsResponse {
   albums?: RemoteAlbum[];
   nextPageToken?: string;

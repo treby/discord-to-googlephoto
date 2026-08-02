@@ -5,6 +5,7 @@ import { PHOTOS_API_BASE } from "./client.js";
 import {
   createAlbum,
   createMediaItems,
+  getAlbum,
   listAlbums,
   NonRetryableError,
   uploadBytes,
@@ -300,6 +301,44 @@ describe("uploader", () => {
         expect.objectContaining({ pages: 20, fetchedAlbums: 20 }),
       );
       warnSpy.mockRestore();
+    });
+  });
+
+  describe("getAlbum", () => {
+    it("IDをURLエンコードしてGETし、レスポンスのアルバム情報が返る", async () => {
+      fetchMock.mockResolvedValueOnce(
+        fakeResponse({
+          json: async () => ({
+            id: "album/with?special",
+            title: "既存アルバム",
+            productUrl: "https://photos.google.com/album/1",
+          }),
+        }),
+      );
+
+      const result = await getAlbum(fakeAuth, "album/with?special");
+
+      expect(result).toEqual({
+        id: "album/with?special",
+        title: "既存アルバム",
+        productUrl: "https://photos.google.com/album/1",
+      });
+      const [url, init] = fetchMock.mock.calls[0];
+      expect(url).toBe(
+        `${PHOTOS_API_BASE}/albums/${encodeURIComponent("album/with?special")}`,
+      );
+      expect(init.method).toBe("GET");
+    });
+
+    it("404 → リトライされず即例外", async () => {
+      fetchMock.mockResolvedValueOnce(
+        fakeResponse({ ok: false, status: 404, text: async () => "not found" }),
+      );
+
+      await expect(getAlbum(fakeAuth, "unknown-id")).rejects.toThrowError(
+        NonRetryableError,
+      );
+      expect(fetchMock).toHaveBeenCalledTimes(1);
     });
   });
 
