@@ -26,7 +26,7 @@ import {
 } from "./shared.js";
 import type { CommandContext, CommandModule } from "./types.js";
 
-const ALBUM_OPTION = "album";
+const ALIAS_OPTION = "alias";
 
 const data = new SlashCommandBuilder()
   .setName("channels")
@@ -44,7 +44,7 @@ const data = new SlashCommandBuilder()
       .setDescription("このチャンネルのウォッチを開始する")
       .addStringOption((opt) =>
         opt
-          .setName(ALBUM_OPTION)
+          .setName(ALIAS_OPTION)
           .setDescription("連携先アルバムの識別子（省略時はチャンネル名で新規作成）")
           .setAutocomplete(true),
       ),
@@ -178,7 +178,7 @@ async function resolveTargetAlbum(
   channel: GuildBasedChannel,
 ): Promise<{ album: AlbumEntry; isNewAlbum: boolean } | null> {
   const channelId = interaction.channelId;
-  const aliasInput = interaction.options.getString(ALBUM_OPTION);
+  const aliasInput = interaction.options.getString(ALIAS_OPTION);
   const current = albumIdForChannel(ctx.store.get(), channelId);
 
   if (aliasInput) {
@@ -198,7 +198,7 @@ async function resolveTargetAlbum(
     const existing = findAlbumById(ctx.store.get(), current);
     await interaction.editReply(
       `このチャンネルは既にウォッチ中です（連携先: \`${existing?.alias ?? current}\`）。\n` +
-        "連携先を変えるには `/channels on album:<識別子>` を実行してください。",
+        "連携先を変えるには `/channels on alias:<識別子>` を実行してください。",
     );
     return null;
   }

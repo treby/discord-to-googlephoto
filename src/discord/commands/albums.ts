@@ -257,7 +257,7 @@ async function handleAdd(
   await interaction.editReply(
     `アルバムを作成しました。\n**${entry.title}**\n識別子: \`${entry.alias}\`` +
       (entry.productUrl ? `\n${entry.productUrl}` : "") +
-      `\n\nこのアルバムを連携するには、対象チャンネルで \`/channels on album:${entry.alias}\` を実行してください。`,
+      `\n\nこのアルバムを連携するには、対象チャンネルで \`/channels on alias:${entry.alias}\` を実行してください。`,
   );
 }
 
@@ -281,7 +281,7 @@ async function handleLink(
   if (registered) {
     await interaction.editReply(
       `このアルバムは既に \`${registered.alias}\` として登録されています。\n` +
-        `連携するには対象チャンネルで \`/channels on album:${registered.alias}\` を実行してください。`,
+        `連携するには対象チャンネルで \`/channels on alias:${registered.alias}\` を実行してください。`,
     );
     return;
   }
@@ -326,7 +326,7 @@ async function handleLink(
   await interaction.editReply(
     `既存のアルバムを登録しました。\n**${entry.title}**\n識別子: \`${entry.alias}\`` +
       (entry.productUrl ? `\n${entry.productUrl}` : "") +
-      `\n\nこのアルバムを連携するには、対象チャンネルで \`/channels on album:${entry.alias}\` を実行してください。`,
+      `\n\nこのアルバムを連携するには、対象チャンネルで \`/channels on alias:${entry.alias}\` を実行してください。`,
   );
 }
 
