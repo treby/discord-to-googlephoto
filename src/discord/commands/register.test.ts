@@ -54,7 +54,7 @@ describe("registerGuildCommands", () => {
     );
   });
 
-  it("登録するコマンド名は /auth", async () => {
+  it("登録するコマンド名は /auth /channels", async () => {
     await registerGuildCommands({
       token: "bot-token",
       applicationId: "app-1",
@@ -62,7 +62,7 @@ describe("registerGuildCommands", () => {
     });
 
     const body = putMock.mock.calls[0][1] as { body: Array<{ name: string }> };
-    expect(body.body.map((c) => c.name).sort()).toEqual(["auth"]);
+    expect(body.body.map((c) => c.name).sort()).toEqual(["auth", "channels"]);
   });
 });
 
