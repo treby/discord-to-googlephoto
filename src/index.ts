@@ -1,8 +1,10 @@
 import { Client, Events, GatewayIntentBits } from "discord.js";
+import { createAuthService } from "./auth/authService.js";
 import { loadConfig } from "./config.js";
 import { createAuthNotifier } from "./discord/authNotifier.js";
 import { createMessageListener } from "./discord/listener.js";
 import { createOAuth2Client } from "./googlePhotos/client.js";
+import { createHttpServer } from "./http/server.js";
 import { createJsonStore } from "./store/jsonStore.js";
 import { logger } from "./utils/logger.js";
 
@@ -28,6 +30,30 @@ async function main() {
     clientId: config.google.clientId,
     clientSecret: config.google.clientSecret,
     refreshToken: settings.google.refreshToken ?? undefined,
+  });
+
+  const authService = createAuthService({
+    config,
+    store,
+    liveClient: googleAuth,
+  });
+
+  const httpServer = createHttpServer(authService);
+  await new Promise<void>((resolve, reject) => {
+    // listen成功後もerrorリスナーが必要。無いとその時点で例外がプロセスを落とす
+    const onStartupError = (error: Error) => reject(error);
+    httpServer.once("error", onStartupError);
+    httpServer.listen(config.http.port, () => {
+      httpServer.off("error", onStartupError);
+      httpServer.on("error", (error) => {
+        logger.error("HTTP server error", { error });
+      });
+      logger.info("HTTP server listening", {
+        port: config.http.port,
+        publicBaseUrl: config.http.publicBaseUrl,
+      });
+      resolve();
+    });
   });
 
   const client = new Client({
@@ -61,6 +87,15 @@ async function main() {
   process.on("unhandledRejection", (reason) => {
     logger.error("Unhandled promise rejection", { error: reason });
   });
+
+  // Railwayはデプロイ時にSIGTERMを送る。gateway接続とHTTPサーバを明示的に閉じる
+  const shutdown = (signal: string) => {
+    logger.info("Shutting down", { signal });
+    httpServer.close();
+    void client.destroy();
+  };
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
 
   await client.login(config.discord.botToken);
 }
