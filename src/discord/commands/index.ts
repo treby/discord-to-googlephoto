@@ -1,10 +1,15 @@
 import { MessageFlags, type Interaction } from "discord.js";
 import { logger } from "../../utils/logger.js";
+import { albumsCommand } from "./albums.js";
 import { authCommand } from "./auth.js";
 import { channelsCommand } from "./channels.js";
 import type { CommandContext, CommandModule } from "./types.js";
 
-export const commandModules: CommandModule[] = [authCommand, channelsCommand];
+export const commandModules: CommandModule[] = [
+  authCommand,
+  channelsCommand,
+  albumsCommand,
+];
 
 const byName = new Map(commandModules.map((module) => [module.name, module]));
 
