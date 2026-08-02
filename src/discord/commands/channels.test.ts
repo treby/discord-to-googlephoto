@@ -26,7 +26,7 @@ const REQUIRED = [
 function fakeInteraction(options: {
   subcommand: string;
   channelId?: string;
-  album?: string | null;
+  alias?: string | null;
   channelName?: string;
   grantedPermissions?: bigint[];
   channelMissing?: boolean;
@@ -60,7 +60,7 @@ function fakeInteraction(options: {
       },
       options: {
         getSubcommand: () => options.subcommand,
-        getString: () => options.album ?? null,
+        getString: () => options.alias ?? null,
       },
       editReply,
     } as unknown as ChatInputCommandInteraction,
@@ -83,7 +83,7 @@ describe("/channels", () => {
       });
       const { interaction, editReply } = fakeInteraction({
         subcommand: "on",
-        album: "family",
+        alias: "family",
       });
 
       await channelsCommand.execute(interaction, makeContext(store));
@@ -99,7 +99,7 @@ describe("/channels", () => {
       const store = createMemoryStore();
       const { interaction, editReply } = fakeInteraction({
         subcommand: "on",
-        album: "unknown",
+        alias: "unknown",
       });
 
       await channelsCommand.execute(interaction, makeContext(store));
@@ -156,7 +156,7 @@ describe("/channels", () => {
       });
       const { interaction, editReply } = fakeInteraction({
         subcommand: "on",
-        album: "family",
+        alias: "family",
         grantedPermissions: [PermissionFlagsBits.ViewChannel],
       });
 
@@ -176,7 +176,7 @@ describe("/channels", () => {
       });
       const { interaction, fetchMe } = fakeInteraction({
         subcommand: "on",
-        album: "family",
+        alias: "family",
         botMemberUncached: true,
       });
 
@@ -200,7 +200,7 @@ describe("/channels", () => {
       });
       const { interaction } = fakeInteraction({
         subcommand: "on",
-        album: "second",
+        alias: "second",
       });
 
       await channelsCommand.execute(interaction, makeContext(store));
