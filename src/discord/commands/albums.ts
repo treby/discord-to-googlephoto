@@ -12,7 +12,6 @@ import {
   type RemoteAlbum,
 } from "../../googlePhotos/uploader.js";
 import {
-  albumIdForChannel,
   deriveUniqueAlias,
   findAlbumByAlias,
   findAlbumById,
@@ -33,11 +32,6 @@ const data = new SlashCommandBuilder()
   .setDescription("Google Photosのアルバムを管理する")
   .setContexts(InteractionContextType.Guild)
   .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
-  .addSubcommand((sub) =>
-    sub
-      .setName("show")
-      .setDescription("このチャンネルに連携されているアルバムを表示する"),
-  )
   .addSubcommand((sub) =>
     sub.setName("list").setDescription("アルバムの一覧を表示する"),
   )
@@ -106,8 +100,6 @@ export const albumsCommand: CommandModule = {
 
   async execute(interaction, ctx) {
     switch (interaction.options.getSubcommand()) {
-      case "show":
-        return handleShow(interaction, ctx);
       case "list":
         return handleList(interaction, ctx);
       case "add":
@@ -119,34 +111,6 @@ export const albumsCommand: CommandModule = {
     }
   },
 };
-
-async function handleShow(
-  interaction: ChatInputCommandInteraction,
-  ctx: CommandContext,
-): Promise<void> {
-  const data = ctx.store.get();
-  const albumId = albumIdForChannel(data, interaction.channelId);
-  if (!albumId) {
-    await interaction.editReply(
-      "このチャンネルはウォッチ対象ではありません。`/channels on` で有効にしてください。",
-    );
-    return;
-  }
-
-  const album = findAlbumById(data, albumId);
-  if (!album) {
-    await interaction.editReply(
-      `⚠️ 連携先アルバム (${albumId}) の情報がストアにありません。` +
-        "`/albums list` を実行すると再取得されます。",
-    );
-    return;
-  }
-
-  await interaction.editReply(
-    `**${album.title}**\n識別子: \`${album.alias}\`` +
-      (album.productUrl ? `\n${album.productUrl}` : "\n(URL未取得: `/albums list` で同期されます)"),
-  );
-}
 
 async function handleList(
   interaction: ChatInputCommandInteraction,

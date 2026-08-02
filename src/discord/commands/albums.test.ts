@@ -45,53 +45,6 @@ describe("/albums", () => {
     vi.clearAllMocks();
   });
 
-  describe("show", () => {
-    it("ウォッチ対象外のチャンネルでは案内を返す", async () => {
-      const store = createMemoryStore();
-      const { interaction, editReply } = fakeInteraction({ subcommand: "show" });
-
-      await albumsCommand.execute(interaction, makeContext(store));
-
-      expect(replyText(editReply)).toContain("/channels on");
-    });
-
-    it("連携済みならタイトル・識別子・URLを表示する", async () => {
-      const store = createMemoryStore({
-        ...emptySettings(),
-        albums: [
-          {
-            id: "album-1",
-            alias: "family",
-            title: "家族",
-            productUrl: "https://photos.google.com/album/1",
-          },
-        ],
-        channels: [{ channelId: CHANNEL_ID, albumId: "album-1" }],
-      });
-      const { interaction, editReply } = fakeInteraction({ subcommand: "show" });
-
-      await albumsCommand.execute(interaction, makeContext(store));
-
-      const text = replyText(editReply);
-      expect(text).toContain("家族");
-      expect(text).toContain("family");
-      expect(text).toContain("https://photos.google.com/album/1");
-    });
-
-    it("連携先アルバムの情報がストアに無ければ再取得を案内する", async () => {
-      // アルバム情報だけ失われた状況（channels.albumId の参照先が無い）を再現する
-      const store = createMemoryStore({
-        ...emptySettings(),
-        channels: [{ channelId: CHANNEL_ID, albumId: "album-1" }],
-      });
-      const { interaction, editReply } = fakeInteraction({ subcommand: "show" });
-
-      await albumsCommand.execute(interaction, makeContext(store));
-
-      expect(replyText(editReply)).toContain("/albums list");
-    });
-  });
-
   describe("list", () => {
     it("既知のアルバムはAPI側のタイトル・URLで更新される", async () => {
       listAlbumsMock.mockResolvedValue([
