@@ -23,6 +23,7 @@ import { logger } from "../../utils/logger.js";
 import {
   formatAlbumLine,
   googleFailureMessage,
+  respondAlbumAutocomplete,
   truncateForDiscord,
 } from "./shared.js";
 import type { CommandContext, CommandModule } from "./types.js";
@@ -76,11 +77,32 @@ const data = new SlashCommandBuilder()
           .setMaxLength(64),
       ),
   )
+  .addSubcommand((sub) =>
+    sub
+      .setName("rename")
+      .setDescription("アルバムの識別子を変更する")
+      .addStringOption((opt) =>
+        opt
+          .setName("alias")
+          .setDescription("変更するアルバムの識別子")
+          .setRequired(true)
+          .setAutocomplete(true),
+      )
+      .addStringOption((opt) =>
+        opt
+          .setName("new_alias")
+          .setDescription("新しい識別子")
+          .setRequired(true)
+          .setMaxLength(64),
+      ),
+  )
   .toJSON();
 
 export const albumsCommand: CommandModule = {
   name: "albums",
   data,
+
+  autocomplete: respondAlbumAutocomplete,
 
   async execute(interaction, ctx) {
     switch (interaction.options.getSubcommand()) {
@@ -92,6 +114,8 @@ export const albumsCommand: CommandModule = {
         return handleAdd(interaction, ctx);
       case "link":
         return handleLink(interaction, ctx);
+      case "rename":
+        return handleRename(interaction, ctx);
     }
   },
 };
@@ -327,6 +351,56 @@ async function handleLink(
     `既存のアルバムを登録しました。\n**${entry.title}**\n識別子: \`${entry.alias}\`` +
       (entry.productUrl ? `\n${entry.productUrl}` : "") +
       `\n\nこのアルバムを連携するには、対象チャンネルで \`/channels on alias:${entry.alias}\` を実行してください。`,
+  );
+}
+
+async function handleRename(
+  interaction: ChatInputCommandInteraction,
+  ctx: CommandContext,
+): Promise<void> {
+  const aliasInput = interaction.options.getString("alias", true);
+  const newAliasInput = interaction.options.getString("new_alias", true);
+
+  const album = findAlbumByAlias(ctx.store.get(), aliasInput);
+  if (!album) {
+    await interaction.editReply(
+      `アルバム識別子 \`${aliasInput}\` が見つかりません。` +
+        "`/albums list` で確認してください。",
+    );
+    return;
+  }
+
+  const newAlias = normalizeAlias(newAliasInput);
+  if (!newAlias) {
+    await interaction.editReply(
+      "識別子に使える文字がありません。英数字・ハイフン・日本語を使ってください。",
+    );
+    return;
+  }
+  if (newAlias === album.alias) {
+    await interaction.editReply(`識別子は既に \`${newAlias}\` です。`);
+    return;
+  }
+  if (findAlbumByAlias(ctx.store.get(), newAlias)) {
+    await interaction.editReply(
+      `識別子 \`${newAlias}\` は既に使われています。別の識別子を指定してください。`,
+    );
+    return;
+  }
+
+  // チャンネル連携はアルバムIDで参照しているため、識別子の変更で影響を受けない
+  await ctx.store.update((data) => {
+    const target = findAlbumById(data, album.id);
+    if (target) target.alias = newAlias;
+  });
+  logger.info("Album alias renamed", {
+    albumId: album.id,
+    from: album.alias,
+    to: newAlias,
+  });
+
+  await interaction.editReply(
+    `識別子を \`${album.alias}\` から \`${newAlias}\` に変更しました。`,
   );
 }
 

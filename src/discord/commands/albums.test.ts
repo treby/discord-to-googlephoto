@@ -376,4 +376,82 @@ describe("/albums", () => {
       expect(text).toContain("/auth start");
     });
   });
+
+  describe("rename", () => {
+    it("識別子を変更する（新しい識別子は正規化され、チャンネル連携は影響を受けない）", async () => {
+      const store = createMemoryStore({
+        ...emptySettings(),
+        albums: [{ id: "album-1", alias: "family", title: "家族" }],
+        channels: [{ channelId: CHANNEL_ID, albumId: "album-1" }],
+      });
+      const { interaction, editReply } = fakeInteraction({
+        subcommand: "rename",
+        strings: { alias: "family", new_alias: "My Family" },
+      });
+
+      await albumsCommand.execute(interaction, makeContext(store));
+
+      expect(store.get().albums[0].alias).toBe("my-family");
+      expect(store.get().channels).toEqual([
+        { channelId: CHANNEL_ID, albumId: "album-1" },
+      ]);
+      const text = replyText(editReply);
+      expect(text).toContain("family");
+      expect(text).toContain("my-family");
+    });
+
+    it("存在しない識別子なら何も変更せず案内を返す", async () => {
+      const store = createMemoryStore({
+        ...emptySettings(),
+        albums: [{ id: "album-1", alias: "family", title: "家族" }],
+      });
+      const { interaction, editReply } = fakeInteraction({
+        subcommand: "rename",
+        strings: { alias: "unknown", new_alias: "new-name" },
+      });
+
+      await albumsCommand.execute(interaction, makeContext(store));
+
+      expect(store.get().albums[0].alias).toBe("family");
+      expect(replyText(editReply)).toContain("見つかりません");
+    });
+
+    it("新しい識別子が別のアルバムと重複したら拒否する", async () => {
+      const store = createMemoryStore({
+        ...emptySettings(),
+        albums: [
+          { id: "album-1", alias: "family", title: "家族" },
+          { id: "album-2", alias: "trip", title: "旅行" },
+        ],
+      });
+      const { interaction, editReply } = fakeInteraction({
+        subcommand: "rename",
+        strings: { alias: "family", new_alias: "Trip" },
+      });
+
+      await albumsCommand.execute(interaction, makeContext(store));
+
+      expect(store.get().albums.map((a) => a.alias)).toEqual([
+        "family",
+        "trip",
+      ]);
+      expect(replyText(editReply)).toContain("既に使われています");
+    });
+
+    it("変更前後で同じ識別子ならその旨を伝える", async () => {
+      const store = createMemoryStore({
+        ...emptySettings(),
+        albums: [{ id: "album-1", alias: "family", title: "家族" }],
+      });
+      const { interaction, editReply } = fakeInteraction({
+        subcommand: "rename",
+        strings: { alias: "family", new_alias: "Family" },
+      });
+
+      await albumsCommand.execute(interaction, makeContext(store));
+
+      expect(store.get().albums[0].alias).toBe("family");
+      expect(replyText(editReply)).toContain("既に");
+    });
+  });
 });
