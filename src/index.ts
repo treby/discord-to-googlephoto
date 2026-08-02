@@ -2,6 +2,12 @@ import { Client, Events, GatewayIntentBits } from "discord.js";
 import { createAuthService } from "./auth/authService.js";
 import { loadConfig } from "./config.js";
 import { createAuthNotifier } from "./discord/authNotifier.js";
+import { createInteractionHandler } from "./discord/commands/index.js";
+import {
+  logCommandRegistrationFailure,
+  registerCommandsForClient,
+  registerGuildCommands,
+} from "./discord/commands/register.js";
 import { createMessageListener } from "./discord/listener.js";
 import { createOAuth2Client } from "./googlePhotos/client.js";
 import { createHttpServer } from "./http/server.js";
@@ -67,6 +73,20 @@ async function main() {
 
   client.once(Events.ClientReady, (readyClient) => {
     logger.info("Discord bot is ready", { user: readyClient.user.tag });
+    // アプリケーションIDと参加サーバーはここで初めて確定する
+    void registerCommandsForClient(readyClient, config.discord.botToken);
+  });
+
+  // 起動後に新しいサーバーへ招待された場合も、その場でコマンドを登録する
+  client.on(Events.GuildCreate, (guild) => {
+    logger.info("Joined a guild", { guildId: guild.id, name: guild.name });
+    void registerGuildCommands({
+      token: config.discord.botToken,
+      applicationId: guild.client.application.id,
+      guildId: guild.id,
+    }).catch((error: unknown) => {
+      logCommandRegistrationFailure(guild.id, error);
+    });
   });
 
   client.on(
@@ -78,6 +98,11 @@ async function main() {
       errorEmoji: config.discord.errorEmoji,
       authNotifier: createAuthNotifier(),
     }),
+  );
+
+  client.on(
+    Events.InteractionCreate,
+    createInteractionHandler({ config, store, auth: googleAuth, authService }),
   );
 
   client.on(Events.Error, (error) => {
