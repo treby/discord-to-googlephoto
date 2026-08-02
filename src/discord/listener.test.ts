@@ -1,7 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Attachment, Message } from "discord.js";
 import type { OAuth2Client } from "../googlePhotos/client.js";
-import type { Config } from "../config.js";
+import { GoogleAuthExpiredError } from "../googlePhotos/errors.js";
+import { createMemoryStore } from "../store/memoryStore.js";
+import type { SettingsData } from "../store/types.js";
 
 vi.mock("../googlePhotos/uploader.js", () => ({
   uploadMediaToAlbum: vi.fn(),
@@ -13,6 +15,7 @@ import {
   createMessageListener,
   extractCaptureDate,
   toMediaAttachment,
+  type ListenerDeps,
 } from "./listener.js";
 
 const uploadMediaToAlbumMock = vi.mocked(uploadMediaToAlbum);
@@ -21,16 +24,28 @@ const fakeAuth = {
   getAccessToken: async () => ({ token: "fake-token" }),
 } as unknown as OAuth2Client;
 
-const config: Config = {
-  DISCORD_BOT_TOKEN: "token",
-  DISCORD_TARGET_CHANNEL_ID: "111",
-  DISCORD_SUCCESS_EMOJI: "✅",
-  DISCORD_ERROR_EMOJI: "❌",
-  GOOGLE_CLIENT_ID: "id",
-  GOOGLE_CLIENT_SECRET: "secret",
-  GOOGLE_REFRESH_TOKEN: "refresh",
-  GOOGLE_PHOTOS_ALBUM_ID: "album-1",
+const SUCCESS_EMOJI = "✅";
+const ERROR_EMOJI = "❌";
+
+/** チャンネル111だけがアルバムalbum-1に連携されている状態 */
+const settings: SettingsData = {
+  version: 1,
+  google: { refreshToken: "refresh" },
+  albums: [{ id: "album-1", alias: "default", title: "既定" }],
+  channels: [{ channelId: "111", albumId: "album-1" }],
 };
+
+function makeDeps(): ListenerDeps & { notifyExpired: ReturnType<typeof vi.fn> } {
+  const notifyExpired = vi.fn(async () => undefined);
+  return {
+    auth: fakeAuth,
+    store: createMemoryStore(settings),
+    successEmoji: SUCCESS_EMOJI,
+    errorEmoji: ERROR_EMOJI,
+    authNotifier: { notifyExpired },
+    notifyExpired,
+  };
+}
 
 function fakeAttachment(overrides: Partial<Attachment> = {}): Attachment {
   return {
@@ -71,6 +86,7 @@ function fakeMessage(
         : { displayName: overrides.memberDisplayName ?? "MemberDisplay" },
     attachments: attachmentsMap,
     react: vi.fn(overrides.reactImpl ?? (async () => undefined)),
+    reply: vi.fn(async () => undefined),
   } as unknown as Message;
 }
 
@@ -234,8 +250,8 @@ describe("createMessageListener", () => {
     vi.unstubAllGlobals();
   });
 
-  it("対象外チャンネルのメッセージ→何もしない", async () => {
-    const handler = createMessageListener(fakeAuth, config);
+  it("ストアに登録されていないチャンネルのメッセージ→何もしない", async () => {
+    const handler = createMessageListener(makeDeps());
     const message = fakeMessage({
       channelId: "999",
       attachments: [fakeAttachment()],
@@ -247,8 +263,62 @@ describe("createMessageListener", () => {
     expect(message.react).not.toHaveBeenCalled();
   });
 
+  it("チャンネルごとに連携先アルバムが切り替わる", async () => {
+    uploadMediaToAlbumMock.mockResolvedValue(undefined);
+    const deps = makeDeps();
+    await deps.store.update((data) => {
+      data.albums.push({ id: "album-2", alias: "second", title: "第2" });
+      data.channels.push({ channelId: "222", albumId: "album-2" });
+    });
+    const handler = createMessageListener(deps);
+
+    await handler(fakeMessage({ channelId: "111", attachments: [fakeAttachment()] }));
+    await handler(fakeMessage({ channelId: "222", attachments: [fakeAttachment()] }));
+
+    expect(uploadMediaToAlbumMock.mock.calls[0][1]).toBe("album-1");
+    expect(uploadMediaToAlbumMock.mock.calls[1][1]).toBe("album-2");
+  });
+
+  it("実行中にストアから削除されたチャンネルは対象外になる", async () => {
+    const deps = makeDeps();
+    const handler = createMessageListener(deps);
+    await deps.store.update((data) => {
+      data.channels = [];
+    });
+
+    await handler(fakeMessage({ attachments: [fakeAttachment()] }));
+
+    expect(uploadMediaToAlbumMock).not.toHaveBeenCalled();
+  });
+
+  it("refresh token失効→失敗絵文字に加えて再認可の通知が呼ばれる", async () => {
+    uploadMediaToAlbumMock.mockRejectedValue(
+      new GoogleAuthExpiredError("token revoked"),
+    );
+    const deps = makeDeps();
+    const handler = createMessageListener(deps);
+    const message = fakeMessage({ attachments: [fakeAttachment()] });
+
+    await handler(message);
+
+    expect(message.react).toHaveBeenCalledWith(ERROR_EMOJI);
+    expect(deps.notifyExpired).toHaveBeenCalledTimes(1);
+  });
+
+  it("失効以外の失敗では再認可の通知を出さない", async () => {
+    uploadMediaToAlbumMock.mockRejectedValue(new Error("upload failed"));
+    const deps = makeDeps();
+    const handler = createMessageListener(deps);
+    const message = fakeMessage({ attachments: [fakeAttachment()] });
+
+    await handler(message);
+
+    expect(message.react).toHaveBeenCalledWith(ERROR_EMOJI);
+    expect(deps.notifyExpired).not.toHaveBeenCalled();
+  });
+
   it("Bot自身のメッセージ→何もしない", async () => {
-    const handler = createMessageListener(fakeAuth, config);
+    const handler = createMessageListener(makeDeps());
     const message = fakeMessage({
       authorBot: true,
       attachments: [fakeAttachment()],
@@ -261,7 +331,7 @@ describe("createMessageListener", () => {
   });
 
   it("添付なし→何もしない", async () => {
-    const handler = createMessageListener(fakeAuth, config);
+    const handler = createMessageListener(makeDeps());
     const message = fakeMessage({ attachments: [] });
 
     await handler(message);
@@ -271,7 +341,7 @@ describe("createMessageListener", () => {
   });
 
   it("非対応添付のみ→何もしない", async () => {
-    const handler = createMessageListener(fakeAuth, config);
+    const handler = createMessageListener(makeDeps());
     const message = fakeMessage({
       attachments: [fakeAttachment({ contentType: "application/pdf" })],
     });
@@ -284,20 +354,20 @@ describe("createMessageListener", () => {
 
   it("対応添付あり・全成功→成功絵文字でreactが呼ばれる", async () => {
     uploadMediaToAlbumMock.mockResolvedValue(undefined);
-    const handler = createMessageListener(fakeAuth, config);
+    const handler = createMessageListener(makeDeps());
     const message = fakeMessage({ attachments: [fakeAttachment()] });
 
     await handler(message);
 
     expect(uploadMediaToAlbumMock).toHaveBeenCalledTimes(1);
-    expect(message.react).toHaveBeenCalledWith(config.DISCORD_SUCCESS_EMOJI);
+    expect(message.react).toHaveBeenCalledWith(SUCCESS_EMOJI);
   });
 
   it("一部失敗→失敗絵文字でreactが呼ばれる", async () => {
     uploadMediaToAlbumMock
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(new Error("upload failed"));
-    const handler = createMessageListener(fakeAuth, config);
+    const handler = createMessageListener(makeDeps());
     const message = fakeMessage({
       attachments: [
         fakeAttachment({ id: "att-1", name: "a.jpg" }),
@@ -308,11 +378,11 @@ describe("createMessageListener", () => {
     await handler(message);
 
     expect(uploadMediaToAlbumMock).toHaveBeenCalledTimes(2);
-    expect(message.react).toHaveBeenCalledWith(config.DISCORD_ERROR_EMOJI);
+    expect(message.react).toHaveBeenCalledWith(ERROR_EMOJI);
   });
 
   it("200MB超の添付→失敗扱い(ダウンロードのfetchは呼ばれない)", async () => {
-    const handler = createMessageListener(fakeAuth, config);
+    const handler = createMessageListener(makeDeps());
     const message = fakeMessage({
       attachments: [fakeAttachment({ size: 300 * 1024 * 1024 })],
     });
@@ -321,12 +391,12 @@ describe("createMessageListener", () => {
 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(uploadMediaToAlbumMock).not.toHaveBeenCalled();
-    expect(message.react).toHaveBeenCalledWith(config.DISCORD_ERROR_EMOJI);
+    expect(message.react).toHaveBeenCalledWith(ERROR_EMOJI);
   });
 
   it("react自体が例外を投げてもハンドラ全体は例外を外に漏らさない", async () => {
     uploadMediaToAlbumMock.mockResolvedValue(undefined);
-    const handler = createMessageListener(fakeAuth, config);
+    const handler = createMessageListener(makeDeps());
     const message = fakeMessage({
       attachments: [fakeAttachment()],
       reactImpl: async () => {
