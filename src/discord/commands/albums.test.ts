@@ -1,0 +1,262 @@
+import type { ChatInputCommandInteraction } from "discord.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { NonRetryableError } from "../../googlePhotos/errors.js";
+import { createMemoryStore } from "../../store/memoryStore.js";
+import { emptySettings } from "../../store/types.js";
+
+vi.mock("../../googlePhotos/uploader.js", () => ({
+  createAlbum: vi.fn(),
+  listAlbums: vi.fn(),
+}));
+
+import { createAlbum, listAlbums } from "../../googlePhotos/uploader.js";
+import { albumsCommand } from "./albums.js";
+import { makeContext, replyText } from "./testSupport.js";
+
+const createAlbumMock = vi.mocked(createAlbum);
+const listAlbumsMock = vi.mocked(listAlbums);
+
+const CHANNEL_ID = "111222333444555666";
+
+function fakeInteraction(options: {
+  subcommand: string;
+  channelId?: string;
+  /** getString で返すオプション値（title / alias） */
+  strings?: Record<string, string | null>;
+}) {
+  const editReply = vi.fn(async () => undefined);
+  return {
+    interaction: {
+      channelId: options.channelId ?? CHANNEL_ID,
+      options: {
+        getSubcommand: () => options.subcommand,
+        getString: (name: string) => options.strings?.[name] ?? null,
+      },
+      editReply,
+    } as unknown as ChatInputCommandInteraction,
+    editReply,
+  };
+}
+
+describe("/albums", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  describe("show", () => {
+    it("ウォッチ対象外のチャンネルでは案内を返す", async () => {
+      const store = createMemoryStore();
+      const { interaction, editReply } = fakeInteraction({ subcommand: "show" });
+
+      await albumsCommand.execute(interaction, makeContext(store));
+
+      expect(replyText(editReply)).toContain("/channels on");
+    });
+
+    it("連携済みならタイトル・識別子・URLを表示する", async () => {
+      const store = createMemoryStore({
+        ...emptySettings(),
+        albums: [
+          {
+            id: "album-1",
+            alias: "family",
+            title: "家族",
+            productUrl: "https://photos.google.com/album/1",
+          },
+        ],
+        channels: [{ channelId: CHANNEL_ID, albumId: "album-1" }],
+      });
+      const { interaction, editReply } = fakeInteraction({ subcommand: "show" });
+
+      await albumsCommand.execute(interaction, makeContext(store));
+
+      const text = replyText(editReply);
+      expect(text).toContain("家族");
+      expect(text).toContain("family");
+      expect(text).toContain("https://photos.google.com/album/1");
+    });
+
+    it("連携先アルバムの情報がストアに無ければ再取得を案内する", async () => {
+      // アルバム情報だけ失われた状況（channels.albumId の参照先が無い）を再現する
+      const store = createMemoryStore({
+        ...emptySettings(),
+        channels: [{ channelId: CHANNEL_ID, albumId: "album-1" }],
+      });
+      const { interaction, editReply } = fakeInteraction({ subcommand: "show" });
+
+      await albumsCommand.execute(interaction, makeContext(store));
+
+      expect(replyText(editReply)).toContain("/albums list");
+    });
+  });
+
+  describe("list", () => {
+    it("既知のアルバムはAPI側のタイトル・URLで更新される", async () => {
+      listAlbumsMock.mockResolvedValue([
+        {
+          id: "album-1",
+          title: "新タイトル",
+          productUrl: "https://photos.google.com/album/renewed",
+        },
+      ]);
+      const store = createMemoryStore({
+        ...emptySettings(),
+        albums: [{ id: "album-1", alias: "family", title: "旧タイトル" }],
+      });
+      const { interaction, editReply } = fakeInteraction({ subcommand: "list" });
+
+      await albumsCommand.execute(interaction, makeContext(store));
+
+      expect(store.get().albums).toEqual([
+        {
+          id: "album-1",
+          alias: "family",
+          title: "新タイトル",
+          productUrl: "https://photos.google.com/album/renewed",
+        },
+      ]);
+      const text = replyText(editReply);
+      expect(text).toContain("新タイトル");
+      expect(text).toContain("https://photos.google.com/album/renewed");
+    });
+
+    it("未知のアルバムは別名を振って取り込まれ、重複時は連番になる", async () => {
+      listAlbumsMock.mockResolvedValue([
+        // 正規化するとどちらも "family" になる → 2件目は family-2
+        { id: "album-2", title: "Family" },
+        { id: "album-3", title: "family" },
+      ]);
+      const store = createMemoryStore({
+        ...emptySettings(),
+        albums: [{ id: "album-1", alias: "family", title: "家族" }],
+      });
+      const { interaction } = fakeInteraction({ subcommand: "list" });
+
+      await albumsCommand.execute(interaction, makeContext(store));
+
+      expect(store.get().albums.map((a) => ({ id: a.id, alias: a.alias }))).toEqual([
+        { id: "album-1", alias: "family" },
+        { id: "album-2", alias: "family-2" },
+        { id: "album-3", alias: "family-3" },
+      ]);
+    });
+
+    it("ストアにあるがAPI側に無いアルバムは削除されず警告が付く", async () => {
+      listAlbumsMock.mockResolvedValue([]);
+      const store = createMemoryStore({
+        ...emptySettings(),
+        albums: [{ id: "album-1", alias: "family", title: "家族" }],
+      });
+      const { interaction, editReply } = fakeInteraction({ subcommand: "list" });
+
+      await albumsCommand.execute(interaction, makeContext(store));
+
+      expect(store.get().albums).toHaveLength(1);
+      expect(replyText(editReply)).toContain("見つかりません");
+    });
+
+    it("403ならスコープ不足の案内を返し、ストアを変更しない", async () => {
+      listAlbumsMock.mockRejectedValue(
+        new NonRetryableError("listAlbums: HTTP 403 forbidden", 403),
+      );
+      const store = createMemoryStore({
+        ...emptySettings(),
+        albums: [{ id: "album-1", alias: "family", title: "家族" }],
+      });
+      const { interaction, editReply } = fakeInteraction({ subcommand: "list" });
+
+      await albumsCommand.execute(interaction, makeContext(store));
+
+      const text = replyText(editReply);
+      expect(text).toContain("photoslibrary.readonly.appcreateddata");
+      expect(text).toContain("/auth start");
+      expect(store.get().albums).toEqual([
+        { id: "album-1", alias: "family", title: "家族" },
+      ]);
+    });
+
+    it("アルバムが1件も無ければ作成を案内する", async () => {
+      listAlbumsMock.mockResolvedValue([]);
+      const store = createMemoryStore();
+      const { interaction, editReply } = fakeInteraction({ subcommand: "list" });
+
+      await albumsCommand.execute(interaction, makeContext(store));
+
+      expect(replyText(editReply)).toContain("/albums add");
+    });
+  });
+
+  describe("add", () => {
+    it("タイトルからアルバムを新規作成してストアへ登録する", async () => {
+      createAlbumMock.mockResolvedValue({
+        id: "new-album",
+        title: "旅行",
+        productUrl: "https://photos.google.com/album/new",
+      });
+      const store = createMemoryStore();
+      const { interaction, editReply } = fakeInteraction({
+        subcommand: "add",
+        strings: { title: "旅行" },
+      });
+
+      await albumsCommand.execute(interaction, makeContext(store));
+
+      expect(createAlbumMock).toHaveBeenCalledWith(expect.anything(), "旅行");
+      expect(store.get().albums).toEqual([
+        {
+          id: "new-album",
+          alias: "旅行",
+          title: "旅行",
+          productUrl: "https://photos.google.com/album/new",
+        },
+      ]);
+      const text = replyText(editReply);
+      expect(text).toContain("旅行");
+      expect(text).toContain("/channels on");
+    });
+
+    it("alias指定は正規化して使われる", async () => {
+      createAlbumMock.mockResolvedValue({ id: "new-album", title: "Trip" });
+      const store = createMemoryStore();
+      const { interaction } = fakeInteraction({
+        subcommand: "add",
+        strings: { title: "Trip", alias: "My Trip" },
+      });
+
+      await albumsCommand.execute(interaction, makeContext(store));
+
+      expect(store.get().albums[0].alias).toBe("my-trip");
+    });
+
+    it("aliasが既存と重複したら作成せずに拒否する", async () => {
+      const store = createMemoryStore({
+        ...emptySettings(),
+        albums: [{ id: "album-1", alias: "family", title: "家族" }],
+      });
+      const { interaction, editReply } = fakeInteraction({
+        subcommand: "add",
+        strings: { title: "新しい家族", alias: "Family" },
+      });
+
+      await albumsCommand.execute(interaction, makeContext(store));
+
+      expect(createAlbumMock).not.toHaveBeenCalled();
+      expect(store.get().albums).toHaveLength(1);
+      expect(replyText(editReply)).toContain("既に使われています");
+    });
+
+    it("createAlbumが失敗したらストアを変更しない", async () => {
+      createAlbumMock.mockRejectedValue(new Error("quota exceeded"));
+      const store = createMemoryStore();
+      const { interaction, editReply } = fakeInteraction({
+        subcommand: "add",
+        strings: { title: "旅行" },
+      });
+
+      await albumsCommand.execute(interaction, makeContext(store));
+
+      expect(store.get().albums).toEqual([]);
+      expect(replyText(editReply)).toContain("/auth status");
+    });
+  });
+});

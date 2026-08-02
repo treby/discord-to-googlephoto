@@ -1,8 +1,11 @@
 import type { Attachment, Message } from "discord.js";
 import exifr from "exifr";
 import type { OAuth2Client } from "../googlePhotos/client.js";
-import type { Config } from "../config.js";
+import { GoogleAuthExpiredError } from "../googlePhotos/errors.js";
 import { uploadMediaToAlbum } from "../googlePhotos/uploader.js";
+import { albumIdForChannel } from "../store/queries.js";
+import type { SettingsStore } from "../store/types.js";
+import type { AuthNotifier } from "./authNotifier.js";
 import { react } from "./reactions.js";
 import { logger } from "../utils/logger.js";
 
@@ -18,6 +21,14 @@ const SUPPORTED_CONTENT_TYPES = [
 
 /** Google Photos APIのuploadMedia制約として200MBを超える添付はスキップ(エラー扱い) */
 const MAX_FILE_SIZE_BYTES = 200 * 1024 * 1024;
+
+export interface ListenerDeps {
+  auth: OAuth2Client;
+  store: SettingsStore;
+  successEmoji: string;
+  errorEmoji: string;
+  authNotifier: AuthNotifier;
+}
 
 interface MediaAttachment {
   attachment: Attachment;
@@ -82,7 +93,7 @@ export function buildDescription(message: Message, captureDate: Date | null): st
 
 async function processAttachment(
   auth: OAuth2Client,
-  config: Config,
+  albumId: string,
   message: Message,
   media: MediaAttachment,
 ): Promise<void> {
@@ -94,7 +105,7 @@ async function processAttachment(
   }
   const data = await downloadAttachment(attachment);
   const captureDate = await extractCaptureDate(data, contentType);
-  await uploadMediaToAlbum(auth, config.GOOGLE_PHOTOS_ALBUM_ID, {
+  await uploadMediaToAlbum(auth, albumId, {
     data,
     contentType,
     fileName: attachment.name,
@@ -106,10 +117,12 @@ async function processAttachment(
  * messageCreateイベントハンドラを生成する。
  * 例外はすべてここで捕捉し、gateway接続を維持する。
  */
-export function createMessageListener(auth: OAuth2Client, config: Config) {
+export function createMessageListener(deps: ListenerDeps) {
   return async (message: Message): Promise<void> => {
     try {
-      if (message.channelId !== config.DISCORD_TARGET_CHANNEL_ID) return;
+      // ウォッチ対象と連携先アルバムは実行中に変わりうるので、毎回ストアを引く
+      const albumId = albumIdForChannel(deps.store.get(), message.channelId);
+      if (!albumId) return;
       if (message.author.bot) return;
 
       const media = [...message.attachments.values()]
@@ -125,18 +138,23 @@ export function createMessageListener(auth: OAuth2Client, config: Config) {
       logger.info("Processing media attachments", {
         messageId: message.id,
         channelId: message.channelId,
+        albumId,
         author: message.author.tag,
         count: media.length,
       });
 
       const results = await Promise.allSettled(
-        media.map((item) => processAttachment(auth, config, message, item)),
+        media.map((item) =>
+          processAttachment(deps.auth, albumId, message, item),
+        ),
       );
 
       let failureCount = 0;
+      let authExpired = false;
       results.forEach((result, i) => {
         if (result.status === "rejected") {
           failureCount++;
+          if (result.reason instanceof GoogleAuthExpiredError) authExpired = true;
           logger.error("Attachment upload failed", {
             messageId: message.id,
             channelId: message.channelId,
@@ -151,9 +169,14 @@ export function createMessageListener(auth: OAuth2Client, config: Config) {
           messageId: message.id,
           count: media.length,
         });
-        await react(message, config.DISCORD_SUCCESS_EMOJI);
-      } else {
-        await react(message, config.DISCORD_ERROR_EMOJI);
+        await react(message, deps.successEmoji);
+        return;
+      }
+
+      await react(message, deps.errorEmoji);
+      // 失効はユーザー操作でしか直せないため、ログではなくDiscord上で知らせる
+      if (authExpired) {
+        await deps.authNotifier.notifyExpired(message);
       }
     } catch (error) {
       // ハンドラ内の想定外エラーでプロセスを落とさない
@@ -162,7 +185,7 @@ export function createMessageListener(auth: OAuth2Client, config: Config) {
         channelId: message.channelId,
         error,
       });
-      await react(message, config.DISCORD_ERROR_EMOJI);
+      await react(message, deps.errorEmoji);
     }
   };
 }
