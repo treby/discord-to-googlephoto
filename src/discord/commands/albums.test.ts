@@ -139,6 +139,41 @@ describe("/albums", () => {
 
       expect(replyText(editReply)).toContain("/albums add");
     });
+
+    it("alias昇順で並び、タイトルはURLへのハイパーリンク・使用チャンネル数つきで表示される", async () => {
+      listAlbumsMock.mockResolvedValue([]);
+      const store = createMemoryStore({
+        ...emptySettings(),
+        albums: [
+          {
+            id: "album-2",
+            alias: "trip",
+            title: "旅行",
+            productUrl: "https://photos.google.com/album/trip",
+          },
+          {
+            id: "album-1",
+            alias: "family",
+            title: "家族",
+            productUrl: "https://photos.google.com/album/family",
+          },
+        ],
+        channels: [{ channelId: CHANNEL_ID, albumId: "album-1" }],
+      });
+      const { interaction, editReply } = fakeInteraction({ subcommand: "list" });
+
+      await albumsCommand.execute(interaction, makeContext(store));
+
+      const text = replyText(editReply);
+      expect(text).toContain(
+        "* `family` - [家族](https://photos.google.com/album/family) (使用チャンネル数: 1)",
+      );
+      expect(text).toContain(
+        "* `trip` - [旅行](https://photos.google.com/album/trip) (使用チャンネル数: 0)",
+      );
+      // ストア上の並び（trip → family）に関わらず、表示はalias昇順になる
+      expect(text.indexOf("`family`")).toBeLessThan(text.indexOf("`trip`"));
+    });
   });
 
   describe("add", () => {

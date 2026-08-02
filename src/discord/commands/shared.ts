@@ -74,18 +74,16 @@ export function googleFailureMessage(prefix: string, error: unknown): string {
   );
 }
 
-/** アルバム1件を一覧向けの1行に整形する。 */
+/** アルバム1件を一覧向けの1行に整形する。タイトルはURLへのハイパーリンクにする。 */
 export function formatAlbumLine(
   data: SettingsData,
   album: AlbumEntry,
 ): string {
-  const linked = channelIdsForAlbum(data, album.id);
-  const channels =
-    linked.length > 0
-      ? linked.map((id) => `<#${id}>`).join(" ")
-      : "連携なし";
-  const url = album.productUrl ? `\n  ${album.productUrl}` : "";
-  return `**\`${album.alias}\`** — ${album.title}\n  連携元: ${channels}${url}`;
+  const channelCount = channelIdsForAlbum(data, album.id).length;
+  const title = album.productUrl
+    ? `[${album.title}](${album.productUrl})`
+    : album.title;
+  return `* \`${album.alias}\` - ${title} (使用チャンネル数: ${channelCount})`;
 }
 
 /** アルバム識別子オプション用のオートコンプリート応答。 */

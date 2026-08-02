@@ -28,7 +28,7 @@ Discordチャンネルに投稿された画像・動画を、自動でGoogle Pho
 | `/channels list` | ウォッチ中のチャンネルと連携先アルバムを表示する |
 | `/channels on [alias]` | 実行したチャンネルのウォッチを開始する。`alias` 省略時はチャンネル名でアルバムを新規作成 |
 | `/channels off` | 実行したチャンネルのウォッチを停止する |
-| `/albums list` | アルバム一覧（識別子・タイトル・URL・連携元チャンネル）を表示する |
+| `/albums list` | アルバム一覧（識別子・タイトル・使用チャンネル数）を識別子の昇順で表示する |
 | `/albums add <title> [alias]` | アルバムを新規作成してURLを返す |
 | `/albums link <id> [alias]` | 作成済みの既存アルバムをGoogle PhotosのアルバムIDで登録する |
 | `/albums rename <alias> <new_alias>` | アルバムの識別子を変更する |

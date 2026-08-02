@@ -135,16 +135,18 @@ async function handleList(
   }
 
   const remoteIds = new Set(remote.map((album) => album.id));
-  const lines = data.albums.map((album) => {
-    const line = formatAlbumLine(data, album);
-    return remoteIds.has(album.id)
-      ? line
-      : `${line}\n  ⚠️ Google Photos側に見つかりません（削除された可能性）`;
-  });
+  const lines = [...data.albums]
+    .sort((a, b) => a.alias.localeCompare(b.alias, "ja"))
+    .map((album) => {
+      const line = formatAlbumLine(data, album);
+      return remoteIds.has(album.id)
+        ? line
+        : `${line}\n  ⚠️ Google Photos側に見つかりません（削除された可能性）`;
+    });
 
   await interaction.editReply(
     truncateForDiscord(
-      `**アルバム一覧 (${data.albums.length}件)**\n\n${lines.join("\n\n")}`,
+      `## アルバム一覧 (${data.albums.length}件)\n${lines.join("\n")}`,
     ),
   );
 }
