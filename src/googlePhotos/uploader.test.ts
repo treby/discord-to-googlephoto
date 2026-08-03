@@ -275,6 +275,9 @@ describe("uploader", () => {
       // 2ページ目のリクエストにpageTokenが引き継がれる
       const [secondUrl] = fetchMock.mock.calls[1];
       expect(String(secondUrl)).toContain("pageToken=page-2");
+      // excludeNonAppCreatedData を付けると空アルバムが一覧から除外されるため指定しない
+      const [firstUrl] = fetchMock.mock.calls[0];
+      expect(String(firstUrl)).not.toContain("excludeNonAppCreatedData");
     });
 
     it("ページ上限に達したら打ち切り、警告ログを出す", async () => {
