@@ -163,6 +163,10 @@ interface ListAlbumsResponse {
 /**
  * このアプリが作成したアルバムを全件取得する。
  * photoslibrary.readonly.appcreateddata スコープが必要（appendonly だけでは403）。
+ *
+ * excludeNonAppCreatedData は指定しない。メディアアイテム単位のフィルタとして
+ * 働き、アプリ作成でも空のアルバムが一覧から除外されてしまうため。
+ * スコープの制約により、指定しなくても結果はアプリ作成のアルバムに限られる。
  */
 /** listAlbums のページ数上限。想定件数を大きく超えた場合の無限ループ防止 */
 const MAX_LIST_ALBUMS_PAGES = 20;
@@ -171,10 +175,7 @@ export async function listAlbums(auth: OAuth2Client): Promise<RemoteAlbum[]> {
   const albums: RemoteAlbum[] = [];
   let pageToken: string | undefined;
   for (let page = 0; page < MAX_LIST_ALBUMS_PAGES; page++) {
-    const params = new URLSearchParams({
-      pageSize: "50",
-      excludeNonAppCreatedData: "true",
-    });
+    const params = new URLSearchParams({ pageSize: "50" });
     if (pageToken) params.set("pageToken", pageToken);
 
     const response = await photosRequest(auth, {

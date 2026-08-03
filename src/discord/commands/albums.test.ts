@@ -140,7 +140,7 @@ describe("/albums", () => {
       expect(replyText(editReply)).toContain("/albums add");
     });
 
-    it("alias昇順で並び、タイトルはURLへのハイパーリンク・使用チャンネル数つきで表示される", async () => {
+    it("alias昇順で並び、タイトルを見出しにalias・url・連携チャンネル・idが表示される", async () => {
       listAlbumsMock.mockResolvedValue([]);
       const store = createMemoryStore({
         ...emptySettings(),
@@ -165,12 +165,14 @@ describe("/albums", () => {
       await albumsCommand.execute(interaction, makeContext(store));
 
       const text = replyText(editReply);
-      expect(text).toContain(
-        "* `family` - [家族](https://photos.google.com/album/family) (使用チャンネル数: 1)",
-      );
-      expect(text).toContain(
-        "* `trip` - [旅行](https://photos.google.com/album/trip) (使用チャンネル数: 0)",
-      );
+      expect(text).toContain("アルバム一覧 (2件)");
+      expect(text).toContain("家族");
+      expect(text).toContain("alias: `family`");
+      expect(text).toContain("url: https://photos.google.com/album/family");
+      // 連携中のチャンネルはメンションで、未連携は (なし) で表示される
+      expect(text).toContain(`channels: <#${CHANNEL_ID}>`);
+      expect(text).toContain("channels: (なし)");
+      expect(text).toContain("id: `album-1`");
       // ストア上の並び（trip → family）に関わらず、表示はalias昇順になる
       expect(text.indexOf("`family`")).toBeLessThan(text.indexOf("`trip`"));
     });
@@ -201,8 +203,12 @@ describe("/albums", () => {
         },
       ]);
       const text = replyText(editReply);
+      expect(text).toContain("アルバムを作成しました");
       expect(text).toContain("旅行");
-      expect(text).toContain("/channels on");
+      expect(text).toContain("alias: `旅行`");
+      expect(text).toContain("url: https://photos.google.com/album/new");
+      expect(text).toContain("channels: (なし)");
+      expect(text).toContain("id: `new-album`");
     });
 
     it("alias指定は正規化して使われる", async () => {
@@ -251,7 +257,7 @@ describe("/albums", () => {
   });
 
   describe("link", () => {
-    it("IDでアルバム情報を取得してストアへ登録し、連携方法を案内する", async () => {
+    it("IDでアルバム情報を取得してストアへ登録し、Embedで表示する", async () => {
       getAlbumMock.mockResolvedValue({
         id: "existing-album",
         title: "思い出",
@@ -278,8 +284,12 @@ describe("/albums", () => {
         },
       ]);
       const text = replyText(editReply);
+      expect(text).toContain("既存のアルバムを登録しました");
       expect(text).toContain("思い出");
-      expect(text).toContain("/channels on");
+      expect(text).toContain("alias: `思い出`");
+      expect(text).toContain("url: https://photos.google.com/album/existing");
+      expect(text).toContain("channels: (なし)");
+      expect(text).toContain("id: `existing-album`");
     });
 
     it("alias指定は正規化して使われる", async () => {

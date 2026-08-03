@@ -89,9 +89,15 @@ async function handleList(
   const lines = await Promise.all(
     data.channels.map(async (link) => {
       const album = findAlbumById(data, link.albumId);
-      const albumLabel = album
-        ? `\`${album.alias}\` (${album.title})`
-        : `⚠️ 不明なアルバム (${link.albumId})`;
+      let albumLabel: string;
+      if (album) {
+        const title = album.productUrl
+          ? `[${album.title}](${album.productUrl})`
+          : album.title;
+        albumLabel = `${title} (\`${album.alias}\`)`;
+      } else {
+        albumLabel = `⚠️ 不明なアルバム (${link.albumId})`;
+      }
 
       // 登録後に権限が変わっているケースを検出する
       const channel = await guild?.channels
@@ -106,7 +112,7 @@ async function handleList(
           warning = `\n  ⚠️ 権限不足: ${missing.join(", ")}`;
         }
       }
-      return `<#${link.channelId}> → ${albumLabel}${warning}`;
+      return `* <#${link.channelId}> → ${albumLabel}${warning}`;
     }),
   );
 
