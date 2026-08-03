@@ -146,7 +146,7 @@ async function handleList(
 
   await interaction.editReply(
     truncateForDiscord(
-      `## アルバム一覧 (${data.albums.length}件)\n${lines.join("\n")}`,
+      `**アルバム一覧 (${data.albums.length}件)**\n${lines.join("\n")}`,
     ),
   );
 }

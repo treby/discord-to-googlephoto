@@ -273,17 +273,24 @@ describe("/channels", () => {
     it("チャンネルと連携先アルバムを表示する", async () => {
       const store = createMemoryStore({
         ...emptySettings(),
-        albums: [{ id: "album-1", alias: "family", title: "家族" }],
+        albums: [
+          {
+            id: "album-1",
+            alias: "family",
+            title: "家族",
+            productUrl: "https://photos.google.com/album/family",
+          },
+        ],
         channels: [{ channelId: CHANNEL_ID, albumId: "album-1" }],
       });
       const { interaction, editReply } = fakeInteraction({ subcommand: "list" });
 
       await channelsCommand.execute(interaction, makeContext(store));
 
-      const text = replyText(editReply);
-      expect(text).toContain(`<#${CHANNEL_ID}>`);
-      expect(text).toContain("family");
-      expect(text).toContain("家族");
+      // タイトルはURLへのハイパーリンクになり、識別子が後ろに付く
+      expect(replyText(editReply)).toContain(
+        `* <#${CHANNEL_ID}> → [家族](https://photos.google.com/album/family) (\`family\`)`,
+      );
     });
 
     it("登録後に権限が失われたチャンネルには警告を出す", async () => {
