@@ -2,6 +2,7 @@ import {
   InteractionContextType,
   PermissionFlagsBits,
   SlashCommandBuilder,
+  type APIEmbedField,
   type ChatInputCommandInteraction,
 } from "discord.js";
 import { NonRetryableError } from "../../googlePhotos/errors.js";
@@ -12,18 +13,18 @@ import {
   type RemoteAlbum,
 } from "../../googlePhotos/uploader.js";
 import {
+  channelIdsForAlbum,
   deriveUniqueAlias,
   findAlbumByAlias,
   findAlbumById,
   normalizeAlias,
 } from "../../store/queries.js";
-import type { AlbumEntry } from "../../store/types.js";
+import type { AlbumEntry, SettingsData } from "../../store/types.js";
 import { logger } from "../../utils/logger.js";
 import {
-  formatAlbumLine,
+  buildFieldEmbeds,
   googleFailureMessage,
   respondAlbumAutocomplete,
-  truncateForDiscord,
 } from "./shared.js";
 import type { CommandContext, CommandModule } from "./types.js";
 
@@ -135,20 +136,40 @@ async function handleList(
   }
 
   const remoteIds = new Set(remote.map((album) => album.id));
-  const lines = [...data.albums]
+  const fields = [...data.albums]
     .sort((a, b) => a.alias.localeCompare(b.alias, "ja"))
-    .map((album) => {
-      const line = formatAlbumLine(data, album);
-      return remoteIds.has(album.id)
-        ? line
-        : `${line}\n  ⚠️ Google Photos側に見つかりません（削除された可能性）`;
-    });
+    .map((album) => formatAlbumField(data, album, remoteIds.has(album.id)));
 
-  await interaction.editReply(
-    truncateForDiscord(
-      `**アルバム一覧 (${data.albums.length}件)**\n${lines.join("\n")}`,
-    ),
-  );
+  const { embeds, truncated } = buildFieldEmbeds(fields);
+  await interaction.editReply({
+    content:
+      `**アルバム一覧 (${data.albums.length}件)**` +
+      (truncated ? "\n…(件数が多いため以下省略)" : ""),
+    embeds,
+  });
+}
+
+/** アルバム1件をEmbedのフィールド（名前=タイトル、値=詳細）へ整形する */
+function formatAlbumField(
+  data: SettingsData,
+  album: AlbumEntry,
+  foundOnRemote: boolean,
+): APIEmbedField {
+  const channelIds = channelIdsForAlbum(data, album.id);
+  const channels =
+    channelIds.length > 0
+      ? channelIds.map((id) => `<#${id}>`).join(", ")
+      : "(なし)";
+  const lines = [
+    `alias: \`${album.alias}\``,
+    `url: ${album.productUrl ?? "(なし)"}`,
+    `channels: ${channels}`,
+    `id: \`${album.id}\``,
+  ];
+  if (!foundOnRemote) {
+    lines.push("⚠️ Google Photos側に見つかりません（削除された可能性）");
+  }
+  return { name: album.title, value: lines.join("\n") };
 }
 
 /**
@@ -244,11 +265,13 @@ async function handleAdd(
   });
   logger.info("Album created", { albumId: entry.id, alias: entry.alias });
 
-  await interaction.editReply(
-    `アルバムを作成しました。\n**${entry.title}**\n識別子: \`${entry.alias}\`` +
-      (entry.productUrl ? `\n${entry.productUrl}` : "") +
-      `\n\nこのアルバムを連携するには、対象チャンネルで \`/channels on alias:${entry.alias}\` を実行してください。`,
-  );
+  const { embeds } = buildFieldEmbeds([
+    formatAlbumField(ctx.store.get(), entry, true),
+  ]);
+  await interaction.editReply({
+    content: "アルバムを作成しました。",
+    embeds,
+  });
 }
 
 /**
@@ -313,11 +336,13 @@ async function handleLink(
   });
   logger.info("Album linked", { albumId: entry.id, alias: entry.alias });
 
-  await interaction.editReply(
-    `既存のアルバムを登録しました。\n**${entry.title}**\n識別子: \`${entry.alias}\`` +
-      (entry.productUrl ? `\n${entry.productUrl}` : "") +
-      `\n\nこのアルバムを連携するには、対象チャンネルで \`/channels on alias:${entry.alias}\` を実行してください。`,
-  );
+  const { embeds } = buildFieldEmbeds([
+    formatAlbumField(ctx.store.get(), entry, true),
+  ]);
+  await interaction.editReply({
+    content: "既存のアルバムを登録しました。",
+    embeds,
+  });
 }
 
 async function handleRename(

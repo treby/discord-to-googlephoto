@@ -1,12 +1,12 @@
 import {
   PermissionFlagsBits,
+  type APIEmbed,
+  type APIEmbedField,
   type AutocompleteInteraction,
   type Guild,
   type GuildBasedChannel,
   type GuildMember,
 } from "discord.js";
-import { channelIdsForAlbum } from "../../store/queries.js";
-import type { AlbumEntry, SettingsData } from "../../store/types.js";
 import type { CommandContext } from "./types.js";
 
 /** メディアのウォッチに必要なチャンネル権限 */
@@ -19,11 +19,21 @@ export const REQUIRED_CHANNEL_PERMISSIONS = [
 /** Discordのメッセージ長上限 */
 const MESSAGE_LIMIT = 2000;
 
-/** 一覧が長くなった場合に、上限超過でAPIエラーになるのを防ぐ。 */
-export function truncateForDiscord(text: string): string {
-  if (text.length <= MESSAGE_LIMIT) return text;
-  const notice = "\n…(件数が多いため以下省略)";
-  let cut = text.slice(0, MESSAGE_LIMIT - notice.length);
+/** Embedフィールド名の上限 */
+const EMBED_FIELD_NAME_LIMIT = 256;
+/** Embedフィールド値の上限 */
+const EMBED_FIELD_VALUE_LIMIT = 1024;
+/** 1つのEmbedに載せられるフィールド数の上限 */
+const EMBED_FIELD_COUNT_LIMIT = 25;
+/** 1メッセージに添付できるEmbed数の上限 */
+const MESSAGE_EMBED_COUNT_LIMIT = 10;
+/** 1メッセージ内の全Embed合算の文字数上限 */
+const MESSAGE_EMBED_CHAR_LIMIT = 6000;
+
+/** 上限を超える場合にnoticeを付けて切り詰める */
+function truncate(text: string, limit: number, notice: string): string {
+  if (text.length <= limit) return text;
+  let cut = text.slice(0, limit - notice.length);
   // slice はUTF-16コード単位で切るため、絵文字などサロゲートペアの途中で切れうる。
   // 末尾が上位サロゲートなら1単位削り、孤立サロゲートが残らないようにする
   const lastCode = cut.charCodeAt(cut.length - 1);
@@ -31,6 +41,45 @@ export function truncateForDiscord(text: string): string {
     cut = cut.slice(0, -1);
   }
   return cut + notice;
+}
+
+/** 一覧が長くなった場合に、上限超過でAPIエラーになるのを防ぐ。 */
+export function truncateForDiscord(text: string): string {
+  return truncate(text, MESSAGE_LIMIT, "\n…(件数が多いため以下省略)");
+}
+
+/**
+ * フィールドの一覧をDiscordの上限に収まるようEmbedへ分割する。
+ *
+ * フィールド名・値はそれぞれの上限で切り詰め、25件ごとにEmbedを分ける。
+ * Embed数または合算文字数の上限に達したら残りを打ち切り truncated: true を返す。
+ */
+export function buildFieldEmbeds(rawFields: APIEmbedField[]): {
+  embeds: APIEmbed[];
+  truncated: boolean;
+} {
+  const embeds: Array<{ fields: APIEmbedField[] }> = [];
+  let totalChars = 0;
+  for (const raw of rawFields) {
+    const field: APIEmbedField = {
+      name: truncate(raw.name, EMBED_FIELD_NAME_LIMIT, "…"),
+      value: truncate(raw.value, EMBED_FIELD_VALUE_LIMIT, "…"),
+    };
+    totalChars += field.name.length + field.value.length;
+    const capacityFull =
+      embeds.length === MESSAGE_EMBED_COUNT_LIMIT &&
+      embeds.at(-1)?.fields.length === EMBED_FIELD_COUNT_LIMIT;
+    if (totalChars > MESSAGE_EMBED_CHAR_LIMIT || capacityFull) {
+      return { embeds, truncated: true };
+    }
+    const last = embeds.at(-1);
+    if (!last || last.fields.length === EMBED_FIELD_COUNT_LIMIT) {
+      embeds.push({ fields: [field] });
+    } else {
+      last.fields.push(field);
+    }
+  }
+  return { embeds, truncated: false };
 }
 
 /**
@@ -72,18 +121,6 @@ export function googleFailureMessage(prefix: string, error: unknown): string {
     `${prefix}に失敗しました。\`/auth status\` で認可状態を確認してください。\n` +
     `詳細: ${formatErrorDetail(error)}`
   );
-}
-
-/** アルバム1件を一覧向けの1行に整形する。タイトルはURLへのハイパーリンクにする。 */
-export function formatAlbumLine(
-  data: SettingsData,
-  album: AlbumEntry,
-): string {
-  const channelCount = channelIdsForAlbum(data, album.id).length;
-  const title = album.productUrl
-    ? `[${album.title}](${album.productUrl})`
-    : album.title;
-  return `* \`${album.alias}\` - ${title} (使用チャンネル数: ${channelCount})`;
 }
 
 /** アルバム識別子オプション用のオートコンプリート応答。 */

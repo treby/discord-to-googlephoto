@@ -1,3 +1,4 @@
+import type { APIEmbed } from "discord.js";
 import { vi } from "vitest";
 import type { AuthService } from "../../auth/authService.js";
 import type { Config } from "../../config.js";
@@ -15,6 +16,17 @@ export function makeContext(store: SettingsStore): CommandContext {
   };
 }
 
-/** editReply に渡された文字列 */
-export const replyText = (editReply: ReturnType<typeof vi.fn>): string =>
-  String(editReply.mock.calls[0][0]);
+/** editReply に渡された内容を、Embedのフィールドも含めて1つの文字列にまとめる */
+export const replyText = (editReply: ReturnType<typeof vi.fn>): string => {
+  const arg = editReply.mock.calls[0][0] as
+    | string
+    | { content?: string; embeds?: APIEmbed[] };
+  if (typeof arg === "string") return arg;
+  const parts = [arg.content ?? ""];
+  for (const embed of arg.embeds ?? []) {
+    for (const field of embed.fields ?? []) {
+      parts.push(field.name, field.value);
+    }
+  }
+  return parts.join("\n");
+};
