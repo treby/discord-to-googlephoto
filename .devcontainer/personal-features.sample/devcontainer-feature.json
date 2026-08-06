@@ -1,0 +1,22 @@
+{
+  "id": "personal-features",
+  "version": "1.0.0",
+  "name": "Personal features",
+  "description": "個人用のセットアップを差し込むローカルfeature",
+  "mounts": [
+    {
+      "source": "${localEnv:HOME}/.claude",
+      "target": "/home/node/.claude",
+      "type": "bind"
+    }
+  ],
+  "containerEnv": {
+    "CLAUDE_CONFIG_DIR": "/home/node/.claude"
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": ["anthropic.claude-code", "vitest.explorer"]
+    }
+  },
+  "postCreateCommand": "bash .devcontainer/personal-features/personal-settings.sh"
+}

@@ -1,0 +1,16 @@
+{
+  "name": "discord-to-googlephoto",
+  "build": {
+    "dockerfile": "../Dockerfile",
+    "context": "..",
+    "target": "dev"
+  },
+  "remoteUser": "node",
+  "initializeCommand": ".devcontainer/initialize.sh",
+  "features": {
+    "ghcr.io/devcontainers/features/common-utils:2": {},
+    "./personal-features": {}
+  },
+  "forwardPorts": [3000],
+  "postCreateCommand": ".devcontainer/postCreate.sh"
+}

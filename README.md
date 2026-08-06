@@ -91,6 +91,10 @@ npm run dev
 # 本番
 npm run build
 npm start
+
+# Docker
+docker build -t discord-to-googlephoto .
+docker run --env-file .env -e DATA_DIR=/data -v "$(pwd)/data:/data" -p 3000:3000 discord-to-googlephoto
 ```
 
 起動するとスラッシュコマンドが自動登録され、すぐに使えるようになります。
@@ -107,6 +111,8 @@ npm start
 > Google Photosアプリで手動作成した既存アルバムは使えないため、必ず `/channels on` か `/albums add` で作成してください。
 
 ## Railwayへのデプロイ
+
+ビルドはリポジトリの `Dockerfile` で行われます（`railway.json` で指定）。
 
 1. リポジトリを接続してサービスを作成する
 2. **Settings → Networking → Generate Domain** で公開ドメインを発行する
