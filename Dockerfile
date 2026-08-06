@@ -9,6 +9,12 @@ COPY tsconfig.json tsconfig.build.json ./
 COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
+# devcontainer用ステージ（.devcontainer/devcontainer.json の build.target で参照）
+# nodeユーザーでもグローバルインストールできるようnpm prefixをホーム配下へ向ける
+FROM node:${NODE_VERSION}-bookworm AS dev
+ENV NPM_CONFIG_PREFIX=/home/node/.npm-global
+ENV PATH=/home/node/.npm-global/bin:$PATH
+
 FROM node:${NODE_VERSION}-bookworm-slim
 WORKDIR /app
 ENV NODE_ENV=production
