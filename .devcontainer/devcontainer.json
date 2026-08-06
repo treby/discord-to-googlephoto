@@ -7,6 +7,8 @@
   },
   "remoteUser": "node",
   "initializeCommand": ".devcontainer/initialize.sh",
+  "workspaceMount": "source=${localWorkspaceFolder},target=${localWorkspaceFolder},type=bind,consistency=cached",
+  "workspaceFolder": "${localWorkspaceFolder}",
   "features": {
     "ghcr.io/devcontainers/features/common-utils:2": {},
     "./personal-features": {}
