@@ -71,9 +71,15 @@ export async function extractCaptureDate(
   }
 }
 
+/** Google Photos APIのmediaItem.descriptionの上限 */
+const MAX_DESCRIPTION_LENGTH = 1000;
+
 /**
- * 例: "撮影者: treby / 撮影日時: 2026/07/14 23:15:00 / URL: https://discord.com/channels/..."
+ * 例:
+ *   今日の散歩で撮った
+ *   撮影者: treby / 撮影日時: 2026/07/14 23:15:00 / URL: https://discord.com/channels/...
  * 撮影日時が取れない場合: "作成者: treby / URL: https://discord.com/channels/..."
+ * 本文が空の場合は1行目ごと省く。
  */
 export function buildDescription(message: Message, captureDate: Date | null): string {
   const displayName =
@@ -88,7 +94,16 @@ export function buildDescription(message: Message, captureDate: Date | null): st
     );
   }
   parts.push(`URL: ${message.url}`);
-  return parts.join(" / ");
+  const meta = parts.join(" / ");
+
+  // メンションを "<@123>" ではなく表示名で残したいのでcleanContentを使う
+  const body = (message.cleanContent ?? "").trim();
+  if (!body) return meta;
+  // 上限を超える場合はメタ情報を優先し、本文側を切り詰める
+  const budget = MAX_DESCRIPTION_LENGTH - meta.length - 1; // 1 = 区切りの改行
+  if (budget < 2) return meta;
+  const head = body.length > budget ? `${body.slice(0, budget - 1)}…` : body;
+  return `${head}\n${meta}`;
 }
 
 async function processAttachment(

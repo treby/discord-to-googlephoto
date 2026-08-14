@@ -65,6 +65,7 @@ function fakeMessage(
     attachments?: Attachment[];
     authorDisplayName?: string;
     memberDisplayName?: string | null;
+    cleanContent?: string;
     reactImpl?: (emoji: string) => Promise<unknown>;
   } = {},
 ): Message {
@@ -75,6 +76,7 @@ function fakeMessage(
     id: "msg-1",
     channelId: overrides.channelId ?? "111",
     url: "https://discord.com/channels/1/111/msg-1",
+    cleanContent: overrides.cleanContent ?? "",
     author: {
       bot: overrides.authorBot ?? false,
       tag: "user#0001",
@@ -170,6 +172,59 @@ describe("buildDescription", () => {
     const description = buildDescription(message, null);
 
     expect(description).toContain("作者表示名");
+  });
+
+  it("本文がある場合、1行目が本文で2行目がメタ情報になる", () => {
+    const message = fakeMessage({
+      memberDisplayName: "たろう",
+      cleanContent: "今日の散歩で撮った",
+    });
+
+    const description = buildDescription(message, new Date(2026, 0, 5, 9, 5, 3));
+
+    expect(description).toBe(
+      "今日の散歩で撮った\n" +
+        "撮影者: たろう / 撮影日時: 2026/01/05 09:05:03 / URL: https://discord.com/channels/1/111/msg-1",
+    );
+  });
+
+  it("本文の改行はそのまま残る", () => {
+    const message = fakeMessage({
+      memberDisplayName: "たろう",
+      cleanContent: "1行目\n2行目",
+    });
+
+    const description = buildDescription(message, null);
+
+    expect(description).toBe(
+      "1行目\n2行目\n作成者: たろう / URL: https://discord.com/channels/1/111/msg-1",
+    );
+  });
+
+  it("本文が空白のみの場合は改行を含まない", () => {
+    const message = fakeMessage({
+      memberDisplayName: "たろう",
+      cleanContent: "  \n ",
+    });
+
+    const description = buildDescription(message, null);
+
+    expect(description).toBe(
+      "作成者: たろう / URL: https://discord.com/channels/1/111/msg-1",
+    );
+  });
+
+  it("1000文字を超える本文は末尾を切り詰め、メタ情報は残る", () => {
+    const message = fakeMessage({
+      memberDisplayName: "たろう",
+      cleanContent: "あ".repeat(1500),
+    });
+
+    const description = buildDescription(message, null);
+
+    const meta = "作成者: たろう / URL: https://discord.com/channels/1/111/msg-1";
+    expect(description.length).toBe(1000);
+    expect(description.endsWith(`…\n${meta}`)).toBe(true);
   });
 });
 
