@@ -17,7 +17,7 @@ const envSchema = z.object({
     .url("PUBLIC_BASE_URL must be an absolute URL (例: https://xxx.up.railway.app)"),
   DATA_DIR: z
     .string({
-      required_error:
+      error:
         "DATA_DIR (または RAILWAY_VOLUME_MOUNT_PATH) is required. " +
         "Railwayではサービスにボリュームをマウントしてください",
     })
